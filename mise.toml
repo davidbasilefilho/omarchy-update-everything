@@ -1,0 +1,32 @@
+[tools]
+actionlint = "1"
+hk = "2"
+shellcheck = "0.12"
+shfmt = "3"
+
+[vars]
+scripts = "system/screen system/update-boot system/user-steps system/install system/uninstall system/text.sh"
+
+[tasks.lint]
+description = "Lint the scripts, the translations, the workflow and the QML (needs jq and Qt's qmllint)"
+run = [
+  "shellcheck -x --source-path=SCRIPTDIR {{vars.scripts}}",
+  "jq -n -e '[inputs | keys] | unique | length == 1' system/i18n/*.json",
+  "actionlint",
+  "/usr/lib/qt6/bin/qmllint --import disable --unqualified disable --unresolved-type disable --missing-property disable --max-warnings 0 UpdateButton.qml Service.qml",
+]
+
+[tasks.fmt]
+description = "Format the scripts and the QML in place"
+run = ["shfmt -i 2 -w {{vars.scripts}}", "/usr/lib/qt6/bin/qmlformat -w 2 -i UpdateButton.qml Service.qml"]
+
+[tasks."fmt:check"]
+description = "Check formatting without writing"
+run = [
+  "shfmt -i 2 -d {{vars.scripts}}",
+  "for file in *.qml; do /usr/lib/qt6/bin/qmlformat -w 2 $file | diff $file - || exit 1; done",
+]
+
+[tasks.hooks]
+description = "Install the git hooks"
+run = "hk install --mise"

@@ -1,0 +1,74 @@
+# omarchy-update-boot
+
+An [Omarchy](https://omarchy.org) shell plugin that updates everything on your PC from one button on the bar. If you want, it also does it by itself after each boot.
+
+It takes the place of Omarchy's own update button. Clicking it shows what is new and asks before it starts. Then it updates:
+
+- Omarchy, the system packages, the AUR and mise tools, through `omarchy update`
+- Flatpaks, if you have Flatpak
+- Protons, if you have [ProtonPlus](https://github.com/Vysp3r/ProtonPlus)
+- your own steps, if you add any
+
+You can close the window once it starts and the update goes on. If the PC has to restart, or something fails, you get a notification.
+
+## Install
+
+```sh
+omarchy plugin add https://github.com/davidbasilefilho/omarchy-update-boot --enable
+```
+
+The button shows up when there are updates. The first time you use it, it asks for your password to install a system service, and asks if the PC should also update after each boot.
+
+## After each boot
+
+It starts off. To turn it on or off:
+
+```sh
+update-boot boot on
+update-boot boot off
+```
+
+It starts a minute after boot, once you are logged in, at low priority so it stays out of your way. Nothing shows on the screen unless you need to restart or something failed. The logs are in `/var/log/update-boot/`.
+
+`update-boot` alone opens the same screen as the button.
+
+## Your own steps
+
+Put a script in `~/.config/update-boot/steps.d/` and make it executable. It runs as you, after the rest, and its file name is what shows on the screen. If it ends with an error, the update says so.
+
+## Remove
+
+To go back to Omarchy's button and keep the update after boot:
+
+```sh
+omarchy plugin disable davidbasilefilho.update-boot
+```
+
+To remove everything:
+
+```sh
+sudo /usr/local/lib/update-boot/uninstall
+omarchy plugin remove davidbasilefilho.update-boot
+```
+
+## Good to know
+
+- `omarchy update` uses `sudo` in several places. So it can run with nobody there to type a password, the service lets your user use `sudo` without one while that part runs, and takes it back right after. After a power cut, the next boot takes it back.
+- The service runs a copy of the scripts that only root can change. When the plugin gets a new version, the next click on the button replaces that copy.
+- To find updates, the button checks when Omarchy's button would: when the bar starts and every 6 hours.
+- It is in English and Brazilian Portuguese, and follows the language you chose in Omarchy. To add yours, copy `system/i18n/en.json` to a file with its code.
+
+## Development
+
+You need `jq` and Qt 6 (`qt6-declarative`). [mise](https://mise.jdx.dev) installs the other tools and [hk](https://hk.jdx.dev) runs them before each commit.
+
+```sh
+mise install
+mise run hooks
+```
+
+`mise run lint` and `fmt` run each step on its own.
+
+## License
+
+[Apache 2.0](LICENSE). The button and the check for updates come from Omarchy, under the [MIT license](NOTICE).

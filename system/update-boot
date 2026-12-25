@@ -1,0 +1,175 @@
+#!/bin/bash
+
+# Updates everything on the PC, with no password and no progress shown.
+# Runs as root from update-boot@<user id>.service. What belongs to the user (omarchy, mise, ProtonPlus)
+# runs as the user, through user-steps.
+#
+# A notification shows only when a restart is needed or something failed.
+# Logs: /var/log/update-boot/. The "=== " and "--- " lines are read by the update screen.
+
+set -uo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin
+
+readonly USER_PART=/usr/local/lib/update-boot/user-steps
+readonly PERMISSION=/etc/sudoers.d/zz-update-boot
+readonly LOGS=/var/log/update-boot
+readonly KEEP=30
+
+if [[ ! ${1:-} =~ ^[0-9]+$ ]] || ! run_as=$(id -nu "$1"); then
+  echo "Usage: update-boot <user id> [--clean]" >&2
+  exit 2
+fi
+user_id=$1
+group=$(id -g "$run_as") || exit 1
+
+as_user() {
+  setpriv --reuid="$user_id" --regid="$group" --init-groups --reset-env \
+    env XDG_RUNTIME_DIR="/run/user/$user_id" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$user_id/bus" \
+    "$USER_PART" "$@" </dev/null
+}
+
+# The user's language, from the same place Omarchy reads it.
+t() {
+  as_user text "$@"
+}
+
+# omarchy update uses sudo in several steps. The permission without a password exists only while
+# it runs. The service's ExecStopPost removes it too and, after a power cut, the next boot does.
+grant() {
+  local new
+  new=$(mktemp /etc/sudoers.d/.update-boot.XXXXXX) || return 1
+  printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$run_as" >"$new"
+  chmod 0440 "$new"
+  if visudo -qcf "$new"; then
+    mv -f "$new" "$PERMISSION"
+  else
+    rm -f "$new"
+    return 1
+  fi
+}
+
+revoke() {
+  rm -f "$PERMISSION" /etc/sudoers.d/.update-boot.*
+}
+
+if [[ ${2:-} == "--clean" ]]; then
+  revoke
+  exit 0
+fi
+
+trap revoke EXIT
+
+# On a recovery boot (a snapshot), updating would undo the reason for going back.
+if grep -q '\.snapshots/' /proc/cmdline; then
+  echo "Started from a snapshot: not updating."
+  exit 0
+fi
+
+# Wait for the login, because omarchy update and the notifications need the desktop.
+until systemctl --machine="$run_as@.host" --user is-active --quiet graphical-session.target 2>/dev/null; do
+  sleep 5
+done
+
+install -d -m 0750 -o root -g "$group" "$LOGS"
+log="$LOGS/$(date +%Y-%m-%d_%H-%M-%S).log"
+install -m 0640 -o root -g "$group" /dev/null "$log"
+find "$LOGS" -name '*.log' -type f | sort -r | tail -n "+$((KEEP + 1))" | xargs -r rm -f --
+
+# Drop colors and keep only the final state of progress bars.
+exec > >(sed -uE -e 's/\r$//' -e 's/.*\r//' -e 's/\x1b\[[0-9;?]*[a-zA-Z]//g' -e 's/\x1b\][^\x07\x1b]*(\x07|\x1b\\)//g' -e 's/\x1b\(B//g' >>"$log") 2>&1
+filter=$!
+
+failures=()
+
+step() {
+  local name=$1
+  shift
+  echo
+  echo "=== step ($(date +%H:%M:%S)): $name"
+  if "$@"; then
+    echo "--- ok: $name"
+  else
+    echo "--- failed (code $?): $name"
+    failures+=("$name")
+    return 1
+  fi
+}
+
+# shellcheck disable=SC2329  # called through step
+update_source() {
+  if [[ $1 == flatpak ]]; then
+    flatpak update --system -y --noninteractive </dev/null || return
+  fi
+  as_user "$@"
+}
+
+finish() {
+  echo
+  echo "=== end ($(date '+%d/%m/%Y %H:%M:%S'))"
+  exec >/dev/null 2>&1
+  wait "$filter"
+  exit "$1"
+}
+
+echo "=== start ($(date '+%d/%m/%Y %H:%M:%S'))"
+
+online=0
+for _ in {1..60}; do
+  if curl -fsS --max-time 8 -o /dev/null https://ping.archlinux.org/nm-check.txt; then
+    online=1
+    break
+  fi
+  sleep 10
+done
+if ((! online)); then
+  message=$(t error.internet)
+  echo "--- error: $message"
+  as_user notify-failure "$log" "$message"
+  finish 1
+fi
+
+system_ok=1
+as_user pending
+case $? in
+0)
+  if grant; then
+    step "$(t step.system)" as_user system || system_ok=0
+    revoke
+    # The bar restarts during the update, sees the temporary permission and does not check again.
+    as_user refresh-bar
+  else
+    echo "--- error: $(t error.permission)"
+    failures+=("$(t step.system)")
+    system_ok=0
+  fi
+  ;;
+1)
+  step "$(t step.mise)" as_user mise
+  ;;
+*)
+  echo "--- failed (code 2): $(t step.checkSystem)"
+  failures+=("$(t step.checkSystem)")
+  ;;
+esac
+
+while IFS=$'\t' read -r source name; do
+  step "$name" update_source "$source" "$name"
+done < <(as_user sources)
+
+if ((${#failures[@]})); then
+  list=$(printf '%s, ' "${failures[@]}")
+  as_user notify-failure "$log" "$(t error.failed "${list%, }")"
+fi
+
+# When the system packages failed, a restart could make it worse: only the failure shows then.
+if ((system_ok)); then
+  reason=$(as_user needs-reboot)
+  if [[ -n $reason ]]; then
+    echo "--- reboot: $reason"
+    as_user notify-reboot
+  fi
+fi
+
+((${#failures[@]} == 0))
+finish $?

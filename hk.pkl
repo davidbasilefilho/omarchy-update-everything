@@ -1,0 +1,19 @@
+amends "package://github.com/jdx/hk/releases/download/v2.18.0/hk@2.18.0#/Config.pkl"
+
+hooks {
+  ["pre-commit"] {
+    fix = true
+    stage = true
+    stash = "git"
+    steps {
+      ["format"] {
+        glob = List("*.qml", "system/*")
+        fix = "mise run fmt"
+      }
+      ["lint"] {
+        depends = "format"
+        check = "mise run lint"
+      }
+    }
+  }
+}

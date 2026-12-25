@@ -1,0 +1,20 @@
+[Unit]
+Description=Update everything on the PC
+Wants=network-online.target
+# The order also holds at shutdown: the network and the user session wait for this service to stop.
+After=network-online.target user@%i.service
+
+[Service]
+# exec, not oneshot: starting it does not wait for the update to end.
+Type=exec
+ExecStart=/usr/local/lib/update-boot/update-boot %i
+# When the PC shuts down partway, wait for the system update to end instead of cutting it off.
+# Outside that part, stop at once.
+ExecStop=/bin/sh -c 'while test -e /etc/sudoers.d/zz-update-boot && kill -0 "$MAINPID" 2>/dev/null; do sleep 1; done'
+ExecStopPost=/usr/local/lib/update-boot/update-boot %i --clean
+TimeoutStopSec=20min
+# Low priority, to stay out of the way of whoever is using the PC.
+Nice=10
+CPUWeight=20
+IOWeight=20
+IOSchedulingClass=idle

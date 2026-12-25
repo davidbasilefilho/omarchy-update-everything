@@ -1,0 +1,9 @@
+[Unit]
+Description=Update everything after each boot
+
+[Timer]
+OnBootSec=1min
+Unit=update-boot@%i.service
+
+[Install]
+WantedBy=timers.target

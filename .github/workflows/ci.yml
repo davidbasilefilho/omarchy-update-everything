@@ -1,0 +1,22 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm --needed git unzip jq diffutils qt6-declarative
+      - uses: actions/checkout@v6
+      - uses: jdx/mise-action@v4
+      - run: hk validate
+      - run: mise run fmt:check
+      - run: mise run lint
+      - name: Check the manifest with Omarchy's own check
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/omacom/omarchy/HEAD/bin/omarchy-plugin-validate -o /tmp/validate
+          bash /tmp/validate .

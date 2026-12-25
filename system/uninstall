@@ -1,0 +1,17 @@
+#!/bin/bash
+
+# Removes the service for every user and keeps the logs. Run as root.
+
+set -euo pipefail
+
+if [[ $EUID != 0 ]]; then
+  echo "Usage: sudo uninstall" >&2
+  exit 2
+fi
+
+systemctl stop 'update-boot@*' || true
+rm -f /etc/systemd/system/timers.target.wants/update-boot@*.timer
+rm -f /etc/systemd/system/update-boot@.{service,timer} /etc/tmpfiles.d/update-boot.conf /usr/local/bin/update-boot
+rm -f /etc/sudoers.d/zz-update-boot /etc/sudoers.d/.update-boot.*
+rm -rf /usr/local/lib/update-boot
+systemctl daemon-reload

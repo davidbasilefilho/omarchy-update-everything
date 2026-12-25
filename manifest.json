@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "davidbasilefilho.update-boot",
+  "name": "Update boot",
+  "version": "1.0.0",
+  "author": "davidbasilefilho",
+  "license": "Apache-2.0",
+  "description": "One button that updates everything on the PC, and can also do it after each boot",
+  "kinds": ["service", "bar-widget"],
+  "keepLoaded": true,
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "UpdateButton.qml"
+  },
+  "barWidget": {
+    "displayName": "Update everything",
+    "description": "Shows when updates are available and opens the update screen",
+    "category": "System",
+    "allowMultiple": false
+  },
+  "omarchy": {
+    "clonedFrom": "omarchy.system-update"
+  }
+}

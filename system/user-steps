@@ -1,0 +1,124 @@
+#!/bin/bash
+
+# The part of the update that runs as the user. update-boot calls it.
+
+set -uo pipefail
+
+source "$(dirname "$(realpath "$0")")/text.sh"
+
+# The desktop's own variables: where programs are, the display and the language.
+set -a
+eval "$(systemctl --user show-environment)"
+set +a
+cd "$HOME" || exit 1
+
+# Executables here run after the other steps, each shown under its file name.
+readonly EXTRAS=${XDG_CONFIG_HOME:-$HOME/.config}/update-boot/steps.d
+
+# source_if <command> <id> <name>: list something to update when its command is on this PC.
+source_if() {
+  command -v "$1" >/dev/null && printf '%s\t%s\n' "$2" "$3"
+}
+
+case ${1:-} in
+text)
+  shift
+  t "$@"
+  ;;
+
+pending)
+  # 0: something to update. 1: nothing. 2: could not tell.
+  if omarchy-migrate --pending >/dev/null 2>&1; then
+    exit 0
+  fi
+  list=$(checkupdates --nocolor)
+  case $? in
+  0)
+    printf '%s\n' "$list"
+    exit 0
+    ;;
+  2) exit 1 ;;
+  *) exit 2 ;;
+  esac
+  ;;
+
+system)
+  output=$(mktemp) || exit 1
+  trap 'rm -f "$output"' EXIT
+  omarchy-update -y 2>&1 | tee "$output"
+  code=${PIPESTATUS[0]}
+  ((code == 0)) || exit "$code"
+  # omarchy update only prints these problems, without ending in an error.
+  problems=0
+  while IFS= read -r text; do
+    if [[ -n $text ]] && grep -qF -- "$text" "$output"; then
+      echo "Problem found: $text"
+      problems=1
+    fi
+  done < <(
+    omarchy-i18n update.miseFailed "'omarchy update mise'"
+    echo
+    omarchy-i18n update.aurFailed "'omarchy update aur pkgs'"
+    echo
+    omarchy-i18n update.noSnapshot
+    echo
+    echo "Initramfs generation may have failed"
+    echo "Hook failed:"
+  )
+  exit "$problems"
+  ;;
+
+mise)
+  omarchy-update-mise
+  ;;
+
+protons)
+  protonplus update all
+  ;;
+
+refresh-bar)
+  omarchy-shell -q omarchy.indicators refresh || true
+  ;;
+
+needs-reboot)
+  OMARCHY_UPDATE_UNATTENDED=1 omarchy-update-restart --reboot-only | grep -v '^[[:space:]]*$' | head -n 1
+  exit 0
+  ;;
+
+notify-reboot)
+  omarchy-notification-wait 60
+  omarchy-notification-send -u critical --sticky --transient -g "󰜉" \
+    "$(t notify.reboot)" \
+    "$(t notify.rebootBody)" \
+    --action "$(t notify.rebootNow)" omarchy-system reboot \
+    --action "$(t notify.later)" true
+  ;;
+
+notify-failure)
+  omarchy-notification-wait 60
+  omarchy-notification-send -u critical --sticky -g "󰀦" \
+    "$(t notify.failed)" \
+    --body-text "$3" \
+    --action "$(t notify.openLog)" omarchy-launch-editor "$2"
+  ;;
+
+sources)
+  # What this PC has besides the system, as "id<tab>name". Each id is a step below.
+  source_if flatpak flatpak "Flatpak"
+  source_if protonplus protons "Protons (ProtonPlus)"
+  find "$EXTRAS" -maxdepth 1 -type f -executable -printf 'extra\t%f\n' 2>/dev/null | sort
+  ;;
+
+flatpak)
+  flatpak update --user -y --noninteractive
+  ;;
+
+extra)
+  "$EXTRAS/$2"
+  ;;
+
+*)
+  echo "Usage: user-steps <step>" >&2
+  exit 2
+  ;;
+esac

@@ -1,0 +1,177 @@
+#!/bin/bash
+
+# Updates the PC now, in update-boot@.service, and shows the progress. The update button on the bar
+# opens it. "update-boot boot on" makes the same update also run after each boot.
+#
+# Closing the window does not stop the update: it goes on in the service.
+
+set -uo pipefail
+
+readonly SERVICE=update-boot@$UID.service
+readonly INSTALLED=/usr/local/lib/update-boot
+readonly LOGS=/var/log/update-boot
+readonly TIMER=update-boot@$UID.timer
+
+here=$(dirname "$(realpath "$0")")
+source "$here/text.sh"
+readonly USER_PART=$here/user-steps
+
+if [[ ${1:-} == -h || ${1:-} == --help ]]; then
+  printf '%-26s%s\n' "update-boot" "$(t tui.usage)" "update-boot boot on|off" "$(t tui.usageBoot)"
+  exit 0
+fi
+[[ -t 0 && -t 1 ]] || {
+  echo "update-boot: $(t tui.terminal)" >&2; exit 2
+}
+
+if [[ -n ${NO_COLOR:-} ]]; then
+  blue='' green='' red='' dim='' normal=''
+else
+  blue=$'\e[34m' green=$'\e[32m' red=$'\e[31m' dim=$'\e[90m' normal=$'\e[0m'
+fi
+
+running() {
+  case $(systemctl is-active "$SERVICE") in active | activating | deactivating) return 0 ;; *) return 1 ;; esac
+}
+
+last_log() {
+  find "$LOGS" -name '*.log' -type f 2>/dev/null | sort | tail -n 1
+}
+
+fail() {
+  echo "${red}✗ $1${normal}"
+}
+
+show_pending() {
+  local output code packages others also=() width shown=8
+  output=$(gum spin --show-output --title "$(t tui.checking)" -- "$USER_PART" pending)
+  code=$?
+  # "name old -> new" becomes "name new", which fits on one line
+  mapfile -t packages < <(awk '/ -> / { print $1, $NF }' <<<"$output")
+  if ((${#packages[@]} > shown)); then
+    packages=("${packages[@]:0:shown}" "$(t tui.more "$((${#packages[@]} - shown))")")
+  fi
+  case $code in
+  0) ((${#packages[@]})) || packages=("$(t tui.adjustments)") ;;
+  1) packages=("$(t tui.noPackages)") ;;
+  *) packages=("$(t tui.unknown)") ;;
+  esac
+  others=$("$USER_PART" sources | cut -f 2 | paste -sd , | sed 's/,/, /g')
+  [[ -n $others ]] && also=("$(t tui.also "$others")")
+  width=$(tput cols)
+  gum style --border normal --padding "0 2" --width "$((width < 78 ? width - 2 : 76))" \
+    "$(t tui.ready)" "" "${packages[@]/#/• }" "" "${also[@]}" "$(t tui.close)"
+  echo
+}
+
+# The service runs a copy that only root can change. The first update installs it, and the first one
+# after the plugin changes replaces it.
+set_up() {
+  local at_boot=()
+  if [[ ! -d $INSTALLED ]]; then
+    gum confirm --default=false --affirmative "$(t tui.yes)" --negative "$(t tui.no)" \
+      "$(t tui.boot)"$'\n'"$(t tui.bootLater "update-boot boot on")"
+    case $? in 0) at_boot=(on) ;; 1) ;; *) exit 130 ;; esac
+  elif diff -rq "$here" "$INSTALLED" >/dev/null 2>&1; then
+    return
+  fi
+  install_service "${at_boot[@]}"
+}
+
+install_service() {
+  sudo "$here/install" "$UID" "$@" || {
+    fail "$(t tui.setupFailed)"
+    exit 1
+  }
+}
+
+if [[ ${1:-} == boot ]]; then
+  case ${2:-} in
+  on | off) install_service "$2" ;;
+  "") ;;
+  *)
+    echo "update-boot boot [on|off]" >&2
+    exit 2
+    ;;
+  esac
+  if systemctl is-enabled --quiet "$TIMER" 2>/dev/null; then t tui.bootOn; else t tui.bootOff; fi
+  echo
+  exit 0
+elif (($#)); then
+  echo "update-boot [boot [on|off]]" >&2
+  exit 2
+fi
+
+previous=
+if running; then
+  t tui.running
+  echo
+else
+  show_pending
+  gum confirm --affirmative "$(t tui.yes)" --negative "$(t tui.no)" "$(t tui.confirm)" || exit 130
+  set_up
+  previous=$(last_log)
+  sudo systemctl start "$SERVICE" || {
+    fail "$(t tui.notStarted)"
+    exit 1
+  }
+fi
+
+log=$(last_log)
+while [[ -z $log || $log == "$previous" ]]; do
+  running || {
+    fail "$(t tui.stoppedEarly "journalctl -u $SERVICE")"
+    exit 1
+  }
+  sleep 0.5
+  log=$(last_log)
+done
+
+problems=0 ended=0 reboot=
+trap 'echo; t tui.background update-boot; echo; exit 130' INT
+exec 3< <(exec tail -n +1 -f "$log" 2>/dev/null)
+follower=$!
+trap 'kill "$follower" 2>/dev/null' EXIT
+
+while :; do
+  if IFS= read -r -t 2 line <&3; then
+    line=${line//[[:cntrl:]]/}
+    case $line in
+    "" | "=== start"*) ;;
+    "=== end"*)
+      ended=1
+      break
+      ;;
+    "=== step"*) printf '\n%s● %s%s\n' "$blue" "${line#*): }" "$normal" ;;
+    "--- ok: "*) printf '%s✓ %s%s\n' "$green" "${line#*: }" "$normal" ;;
+    "--- failed"* | "--- error: "*)
+      problems=1
+      fail "${line#*: }"
+      ;;
+    "--- reboot: "*) reboot=${line#*: } ;;
+    *) printf '%s  %s%s\n' "$dim" "$line" "$normal" ;;
+    esac
+  elif ! running; then
+    break
+  fi
+done
+trap - INT
+
+echo
+if ((! ended)); then
+  fail "$(t tui.stopped "$log")"
+  exit 1
+fi
+if ((problems)); then
+  fail "$(t tui.problems "$log")"
+else
+  t tui.done
+  echo
+fi
+if [[ -n $reboot ]]; then
+  echo
+  gum confirm --affirmative "$(t tui.restart)" --negative "$(t notify.later)" "$reboot" && exec omarchy-system reboot
+  t tui.restartLater
+  echo
+fi
+exit "$problems"
