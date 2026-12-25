@@ -9,9 +9,9 @@ if [[ $EUID != 0 ]]; then
   exit 2
 fi
 
-systemctl stop 'update-boot@*' || true
-rm -f /etc/systemd/system/timers.target.wants/update-boot@*.timer
-rm -f /etc/systemd/system/update-boot@.{service,timer} /etc/tmpfiles.d/update-boot.conf /usr/local/bin/update-boot
-rm -f /etc/sudoers.d/zz-update-boot /etc/sudoers.d/.update-boot.*
-rm -rf /usr/local/lib/update-boot
+systemctl stop 'update-everything@*' || true
+rm -f /etc/systemd/system/timers.target.wants/update-everything@*.timer
+rm -f /etc/systemd/system/update-everything@.{service,timer} /etc/tmpfiles.d/update-everything.conf /usr/local/bin/update-everything
+rm -f /etc/sudoers.d/zz-update-everything /etc/sudoers.d/.update-everything.*
+rm -rf /usr/local/lib/update-everything
 systemctl daemon-reload

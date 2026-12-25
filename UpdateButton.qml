@@ -5,7 +5,7 @@ import qs.Ui
 
 BarWidget {
   id: root
-  moduleName: "davidbasilefilho.update-boot"
+  moduleName: "davidbasilefilho.update-everything"
 
   readonly property var updateService: bar && bar.shell ? bar.shell.firstPartyServiceFor("omarchy.system-update") : null
   readonly property bool updateAvailable: !!(updateService && updateService.updateAvailable)

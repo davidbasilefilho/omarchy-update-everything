@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# The part of the update that runs as the user. update-boot calls it.
+# The part of the update that runs as the user. update-everything calls it.
 
 set -uo pipefail
 
@@ -13,7 +13,7 @@ set +a
 cd "$HOME" || exit 1
 
 # Executables here run after the other steps, each shown under its file name.
-readonly EXTRAS=${XDG_CONFIG_HOME:-$HOME/.config}/update-boot/steps.d
+readonly EXTRAS=${XDG_CONFIG_HOME:-$HOME/.config}/update-everything/steps.d
 
 # source_if <command> <id> <name>: list something to update when its command is on this PC.
 source_if() {

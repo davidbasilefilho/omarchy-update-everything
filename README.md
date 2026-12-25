@@ -1,4 +1,4 @@
-# omarchy-update-boot
+# omarchy-update-everything
 
 An [Omarchy](https://omarchy.org) shell plugin that updates everything on your PC from one button on the bar. If you want, it also does it by itself after each boot.
 
@@ -14,7 +14,7 @@ You can close the window once it starts and the update goes on. If the PC has to
 ## Install
 
 ```sh
-omarchy plugin add https://github.com/davidbasilefilho/omarchy-update-boot --enable
+omarchy plugin add https://github.com/davidbasilefilho/omarchy-update-everything --enable
 ```
 
 The button shows up when there are updates. The first time you use it, it asks for your password to install a system service, and asks if the PC should also update after each boot.
@@ -24,31 +24,31 @@ The button shows up when there are updates. The first time you use it, it asks f
 It starts off. To turn it on or off:
 
 ```sh
-update-boot boot on
-update-boot boot off
+update-everything boot on
+update-everything boot off
 ```
 
-It starts a minute after boot, once you are logged in, at low priority so it stays out of your way. Nothing shows on the screen unless you need to restart or something failed. The logs are in `/var/log/update-boot/`.
+It starts a minute after boot, once you are logged in, at low priority so it stays out of your way. Nothing shows on the screen unless you need to restart or something failed. The logs are in `/var/log/update-everything/`.
 
-`update-boot` alone opens the same screen as the button.
+`update-everything` alone opens the same screen as the button.
 
 ## Your own steps
 
-Put a script in `~/.config/update-boot/steps.d/` and make it executable. It runs as you, after the rest, and its file name is what shows on the screen. If it ends with an error, the update says so.
+Put a script in `~/.config/update-everything/steps.d/` and make it executable. It runs as you, after the rest, and its file name is what shows on the screen. If it ends with an error, the update says so.
 
 ## Remove
 
 To go back to Omarchy's button and keep the update after boot:
 
 ```sh
-omarchy plugin disable davidbasilefilho.update-boot
+omarchy plugin disable davidbasilefilho.update-everything
 ```
 
 To remove everything:
 
 ```sh
-sudo /usr/local/lib/update-boot/uninstall
-omarchy plugin remove davidbasilefilho.update-boot
+sudo /usr/local/lib/update-everything/uninstall
+omarchy plugin remove davidbasilefilho.update-everything
 ```
 
 ## Good to know

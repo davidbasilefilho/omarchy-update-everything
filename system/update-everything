@@ -1,22 +1,22 @@
 #!/bin/bash
 
 # Updates everything on the PC, with no password and no progress shown.
-# Runs as root from update-boot@<user id>.service. What belongs to the user (omarchy, mise, ProtonPlus)
+# Runs as root from update-everything@<user id>.service. What belongs to the user (omarchy, mise, ProtonPlus)
 # runs as the user, through user-steps.
 #
 # A notification shows only when a restart is needed or something failed.
-# Logs: /var/log/update-boot/. The "=== " and "--- " lines are read by the update screen.
+# Logs: /var/log/update-everything/. The "=== " and "--- " lines are read by the update screen.
 
 set -uo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin
 
-readonly USER_PART=/usr/local/lib/update-boot/user-steps
-readonly PERMISSION=/etc/sudoers.d/zz-update-boot
-readonly LOGS=/var/log/update-boot
+readonly USER_PART=/usr/local/lib/update-everything/user-steps
+readonly PERMISSION=/etc/sudoers.d/zz-update-everything
+readonly LOGS=/var/log/update-everything
 readonly KEEP=30
 
 if [[ ! ${1:-} =~ ^[0-9]+$ ]] || ! run_as=$(id -nu "$1"); then
-  echo "Usage: update-boot <user id> [--clean]" >&2
+  echo "Usage: update-everything <user id> [--clean]" >&2
   exit 2
 fi
 user_id=$1
@@ -38,7 +38,7 @@ t() {
 # it runs. The service's ExecStopPost removes it too and, after a power cut, the next boot does.
 grant() {
   local new
-  new=$(mktemp /etc/sudoers.d/.update-boot.XXXXXX) || return 1
+  new=$(mktemp /etc/sudoers.d/.update-everything.XXXXXX) || return 1
   printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$run_as" >"$new"
   chmod 0440 "$new"
   if visudo -qcf "$new"; then
@@ -50,7 +50,7 @@ grant() {
 }
 
 revoke() {
-  rm -f "$PERMISSION" /etc/sudoers.d/.update-boot.*
+  rm -f "$PERMISSION" /etc/sudoers.d/.update-everything.*
 }
 
 if [[ ${2:-} == "--clean" ]]; then

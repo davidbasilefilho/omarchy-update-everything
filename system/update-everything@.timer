@@ -3,7 +3,7 @@ Description=Update everything after each boot
 
 [Timer]
 OnBootSec=1min
-Unit=update-boot@%i.service
+Unit=update-everything@%i.service
 
 [Install]
 WantedBy=timers.target

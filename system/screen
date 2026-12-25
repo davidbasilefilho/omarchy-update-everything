@@ -1,27 +1,27 @@
 #!/bin/bash
 
-# Updates the PC now, in update-boot@.service, and shows the progress. The update button on the bar
-# opens it. "update-boot boot on" makes the same update also run after each boot.
+# Updates the PC now, in update-everything@.service, and shows the progress. The update button on the bar
+# opens it. "update-everything boot on" makes the same update also run after each boot.
 #
 # Closing the window does not stop the update: it goes on in the service.
 
 set -uo pipefail
 
-readonly SERVICE=update-boot@$UID.service
-readonly INSTALLED=/usr/local/lib/update-boot
-readonly LOGS=/var/log/update-boot
-readonly TIMER=update-boot@$UID.timer
+readonly SERVICE=update-everything@$UID.service
+readonly INSTALLED=/usr/local/lib/update-everything
+readonly LOGS=/var/log/update-everything
+readonly TIMER=update-everything@$UID.timer
 
 here=$(dirname "$(realpath "$0")")
 source "$here/text.sh"
 readonly USER_PART=$here/user-steps
 
 if [[ ${1:-} == -h || ${1:-} == --help ]]; then
-  printf '%-26s%s\n' "update-boot" "$(t tui.usage)" "update-boot boot on|off" "$(t tui.usageBoot)"
+  printf '%-32s%s\n' "update-everything" "$(t tui.usage)" "update-everything boot on|off" "$(t tui.usageBoot)"
   exit 0
 fi
 [[ -t 0 && -t 1 ]] || {
-  echo "update-boot: $(t tui.terminal)" >&2; exit 2
+  echo "update-everything: $(t tui.terminal)" >&2; exit 2
 }
 
 if [[ -n ${NO_COLOR:-} ]]; then
@@ -70,7 +70,7 @@ set_up() {
   local at_boot=()
   if [[ ! -d $INSTALLED ]]; then
     gum confirm --default=false --affirmative "$(t tui.yes)" --negative "$(t tui.no)" \
-      "$(t tui.boot)"$'\n'"$(t tui.bootLater "update-boot boot on")"
+      "$(t tui.boot)"$'\n'"$(t tui.bootLater "update-everything boot on")"
     case $? in 0) at_boot=(on) ;; 1) ;; *) exit 130 ;; esac
   elif diff -rq "$here" "$INSTALLED" >/dev/null 2>&1; then
     return
@@ -90,7 +90,7 @@ if [[ ${1:-} == boot ]]; then
   on | off) install_service "$2" ;;
   "") ;;
   *)
-    echo "update-boot boot [on|off]" >&2
+    echo "update-everything boot [on|off]" >&2
     exit 2
     ;;
   esac
@@ -98,7 +98,7 @@ if [[ ${1:-} == boot ]]; then
   echo
   exit 0
 elif (($#)); then
-  echo "update-boot [boot [on|off]]" >&2
+  echo "update-everything [boot [on|off]]" >&2
   exit 2
 fi
 
@@ -128,7 +128,7 @@ while [[ -z $log || $log == "$previous" ]]; do
 done
 
 problems=0 ended=0 reboot=
-trap 'echo; t tui.background update-boot; echo; exit 130' INT
+trap 'echo; t tui.background update-everything; echo; exit 130' INT
 exec 3< <(exec tail -n +1 -f "$log" 2>/dev/null)
 follower=$!
 trap 'kill "$follower" 2>/dev/null' EXIT

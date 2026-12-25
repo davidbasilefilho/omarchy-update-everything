@@ -5,7 +5,7 @@ shellcheck = "0.12"
 shfmt = "3"
 
 [vars]
-scripts = "system/screen system/update-boot system/user-steps system/install system/uninstall system/text.sh"
+scripts = "system/screen system/update-everything system/user-steps system/install system/uninstall system/text.sh"
 
 [tasks.lint]
 description = "Lint the scripts, the translations, the workflow and the QML (needs jq and Qt's qmllint)"
