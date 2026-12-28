@@ -1,0 +1,6 @@
+#!/bin/bash
+
+# Omarchy runs this at the end of every omarchy update, so that updates the rest of the PC too.
+
+steps=/usr/local/lib/update-everything/user-steps
+[[ ! -x $steps ]] || "$steps" hook

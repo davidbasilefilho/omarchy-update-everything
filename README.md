@@ -2,14 +2,16 @@
 
 An [Omarchy](https://omarchy.org) shell plugin that updates everything on your PC from one button on the bar. If you want, it also does it by itself after each boot.
 
-It takes the place of Omarchy's own update button. Clicking it shows what is new and asks before it starts. Then it updates:
+It adds itself to `omarchy update`, so the command, Omarchy's menu and the button all update the same things:
 
-- Omarchy, the system packages, the AUR and mise tools, through `omarchy update`
+- Omarchy, the system packages, the AUR and mise tools, as `omarchy update` always did
 - Flatpaks, if you have Flatpak
 - Protons, if you have [ProtonPlus](https://github.com/Vysp3r/ProtonPlus)
 - your own steps, if you add any
 
-You can close the window once it starts and the update goes on. If the PC has to restart, or something fails, you get a notification.
+The button takes the place of Omarchy's own. Clicking it shows what is new and asks before it starts. You can close the window once it starts and the update goes on.
+
+If something fails, it tries again after an hour. Most problems are gone by then: packages that were still being published, or no internet. You get a notification only if the PC has to restart, or if the same thing fails 24 times in a row.
 
 ## Install
 
@@ -28,13 +30,13 @@ update-everything boot on
 update-everything boot off
 ```
 
-It starts a minute after boot, once you are logged in, at low priority so it stays out of your way. Nothing shows on the screen unless you need to restart or something failed. The logs are in `/var/log/update-everything/`.
+It starts a minute after boot, once you are logged in, at low priority so it stays out of your way. The logs are in `/var/log/update-everything/`.
 
 `update-everything` alone opens the same screen as the button.
 
 ## Your own steps
 
-Put a script in `~/.config/update-everything/steps.d/` and make it executable. It runs as you, after the rest, and its file name is what shows on the screen. If it ends with an error, the update says so.
+Put a script in `~/.config/update-everything/steps.d/` and make it executable. It runs as you, after the system packages, and its file name is what shows on the screen. If it ends with an error, the update says so.
 
 ## Remove
 
@@ -49,11 +51,13 @@ To remove everything:
 ```sh
 sudo /usr/local/lib/update-everything/uninstall
 omarchy plugin remove davidbasilefilho.update-everything
+rm ~/.config/omarchy/hooks/post-update.d/update-everything
 ```
 
 ## Good to know
 
 - `omarchy update` uses `sudo` in several places. So it can run with nobody there to type a password, the service lets your user use `sudo` without one while that part runs, and takes it back right after. After a power cut, the next boot takes it back.
+- Before it updates, it checks that the packages fit together, and waits when a repository has published only part of an update. Nothing is installed halfway.
 - The service runs a copy of the scripts that only root can change. When the plugin gets a new version, the next click on the button replaces that copy.
 - To find updates, the button checks when Omarchy's button would: when the bar starts and every 6 hours.
 - It is in English and Brazilian Portuguese, and follows the language you chose in Omarchy. To add yours, copy `system/i18n/en.json` to a file with its code.

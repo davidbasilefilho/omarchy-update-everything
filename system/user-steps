@@ -15,6 +15,9 @@ cd "$HOME" || exit 1
 # Executables here run after the other steps, each shown under its file name.
 readonly EXTRAS=${XDG_CONFIG_HOME:-$HOME/.config}/update-everything/steps.d
 
+# The names of the steps the hook could not finish, for the service that started omarchy update.
+readonly HOOK_FAILED=$XDG_RUNTIME_DIR/update-everything-failed
+
 # source_if <command> <id> <name>: list something to update when its command is on this PC.
 source_if() {
   command -v "$1" >/dev/null && printf '%s\t%s\n' "$2" "$3"
@@ -27,22 +30,24 @@ text)
   ;;
 
 pending)
-  # 0: something to update. 1: nothing. 2: could not tell.
-  if omarchy-migrate --pending >/dev/null 2>&1; then
-    exit 0
-  fi
+  # 0: something to update. 1: nothing. 2: could not tell. 3: the repositories have only part of an update.
+  export CHECKUPDATES_DB=${TMPDIR:-/tmp}/checkup-db-$UID
   list=$(checkupdates --nocolor)
   case $? in
   0)
     printf '%s\n' "$list"
+    # A try that installs nothing. For some hours a repository can have a new library and not yet the programs
+    # built for it, and pacman refuses such an update.
+    LC_ALL=C pacman -Sup --noconfirm --dbpath "$CHECKUPDATES_DB" >/dev/null || exit 3
     exit 0
     ;;
-  2) exit 1 ;;
+  2) omarchy-migrate --pending >/dev/null 2>&1 || exit 1 ;;
   *) exit 2 ;;
   esac
   ;;
 
 system)
+  rm -f "$HOOK_FAILED"
   output=$(mktemp) || exit 1
   trap 'rm -f "$output"' EXIT
   omarchy-update -y 2>&1 | tee "$output"
@@ -100,6 +105,30 @@ notify-failure)
     "$(t notify.failed)" \
     --body-text "$3" \
     --action "$(t notify.openLog)" omarchy-launch-editor "$2"
+  ;;
+
+hook)
+  # What omarchy update runs as its last step. The lines are the ones the service writes, for the update screen.
+  : >"$HOOK_FAILED"
+  while IFS=$'\t' read -r source name; do
+    echo
+    echo "=== step ($(date +%H:%M:%S)): $name"
+    code=0
+    # omarchy update already has the permission of sudo.
+    [[ $source != flatpak ]] || sudo flatpak update --system -y --noninteractive </dev/null || code=$?
+    "$0" "$source" "$name" </dev/null || code=$?
+    if ((code == 0)); then
+      echo "--- ok: $name"
+    else
+      echo "--- failed (code $code): $name"
+      echo "$name" >>"$HOOK_FAILED"
+    fi
+  done < <("$0" sources)
+  ;;
+
+hook-failed)
+  # Fails when omarchy update did not get to the hook.
+  cat "$HOOK_FAILED" 2>/dev/null
   ;;
 
 sources)

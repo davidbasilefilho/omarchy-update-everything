@@ -4,7 +4,8 @@
 # Runs as root from update-everything@<user id>.service. What belongs to the user (omarchy, mise, ProtonPlus)
 # runs as the user, through user-steps.
 #
-# A notification shows only when a restart is needed or something failed.
+# What fails is tried again after an hour, and most problems (a repository in the middle of an update, no internet)
+# are gone by then. A notification shows only when a restart is needed or something failed many times in a row.
 # Logs: /var/log/update-everything/. The "=== " and "--- " lines are read by the update screen.
 
 set -uo pipefail
@@ -14,6 +15,8 @@ readonly USER_PART=/usr/local/lib/update-everything/user-steps
 readonly PERMISSION=/etc/sudoers.d/zz-update-everything
 readonly LOGS=/var/log/update-everything
 readonly KEEP=30
+readonly FAILING=/var/lib/update-everything/failing
+readonly TRIES=24
 
 if [[ ! ${1:-} =~ ^[0-9]+$ ]] || ! run_as=$(id -nu "$1"); then
   echo "Usage: update-everything <user id> [--clean]" >&2
@@ -21,6 +24,7 @@ if [[ ! ${1:-} =~ ^[0-9]+$ ]] || ! run_as=$(id -nu "$1"); then
 fi
 user_id=$1
 group=$(id -g "$run_as") || exit 1
+readonly RETRY=update-everything-retry-$user_id
 
 as_user() {
   setpriv --reuid="$user_id" --regid="$group" --init-groups --reset-env \
@@ -59,6 +63,7 @@ if [[ ${2:-} == "--clean" ]]; then
 fi
 
 trap revoke EXIT
+systemctl stop "$RETRY.timer" 2>/dev/null
 
 # On a recovery boot (a snapshot), updating would undo the reason for going back.
 if grep -q '\.snapshots/' /proc/cmdline; then
@@ -104,12 +109,33 @@ update_source() {
   as_user "$@"
 }
 
+# Counts the tries in a row that ended with each failure, tells the user once about one that lasts, and sets the next try.
 finish() {
+  local name tries lasting=() list=()
+  for name in "${failures[@]}"; do
+    tries=$(awk -F '\t' -v name="$name" '$2 == name { print $1 }' "$FAILING" 2>/dev/null)
+    ((tries = ${tries:-0} + 1))
+    list+=("$tries"$'\t'"$name")
+    ((tries != TRIES)) || lasting+=("$name")
+  done
+  if ((${#lasting[@]})); then
+    name=$(printf '%s, ' "${lasting[@]}")
+    as_user notify-failure "$log" "$(t error.failed "${name%, }")"
+  fi
+  rm -f "$FAILING"
+  if ((${#failures[@]})); then
+    install -d "${FAILING%/*}"
+    printf '%s\n' "${list[@]}" >"$FAILING"
+    systemd-run --quiet --collect --on-active=1h --unit="$RETRY" systemctl start --no-block "update-everything@$user_id"
+    echo "--- later: $(t tui.later)"
+  fi
   echo
   echo "=== end ($(date '+%d/%m/%Y %H:%M:%S'))"
   exec >/dev/null 2>&1
   wait "$filter"
-  exit "$1"
+  # 75 is a failure that is tried again.
+  ((${#failures[@]} == 0)) || exit 75
+  exit 0
 }
 
 echo "=== start ($(date '+%d/%m/%Y %H:%M:%S'))"
@@ -123,19 +149,30 @@ for _ in {1..60}; do
   sleep 10
 done
 if ((! online)); then
-  message=$(t error.internet)
-  echo "--- error: $message"
-  as_user notify-failure "$log" "$message"
-  finish 1
+  failures+=("$(t error.internet)")
+  echo "--- error: ${failures[0]}"
+  finish
 fi
 
-system_ok=1
+# run_sources: what the PC has besides the system, when omarchy update did not get to the hook that runs it.
+run_sources() {
+  local source name
+  while IFS=$'\t' read -r source name; do
+    step "$name" update_source "$source" "$name"
+  done < <(as_user sources)
+}
+
+system_ok=1 hook_ran=0
 as_user pending
 case $? in
 0)
   if grant; then
     step "$(t step.system)" as_user system || system_ok=0
     revoke
+    if names=$(as_user hook-failed); then
+      hook_ran=1
+      [[ -z $names ]] || mapfile -t -O "${#failures[@]}" failures <<<"$names"
+    fi
     # The bar restarts during the update, sees the temporary permission and does not check again.
     as_user refresh-bar
   else
@@ -147,20 +184,18 @@ case $? in
 1)
   step "$(t step.mise)" as_user mise
   ;;
+3)
+  echo "--- waiting: $(t tui.partial)"
+  failures+=("$(t step.system)")
+  system_ok=0
+  ;;
 *)
   echo "--- failed (code 2): $(t step.checkSystem)"
   failures+=("$(t step.checkSystem)")
   ;;
 esac
 
-while IFS=$'\t' read -r source name; do
-  step "$name" update_source "$source" "$name"
-done < <(as_user sources)
-
-if ((${#failures[@]})); then
-  list=$(printf '%s, ' "${failures[@]}")
-  as_user notify-failure "$log" "$(t error.failed "${list%, }")"
-fi
+((hook_ran)) || run_sources
 
 # When the system packages failed, a restart could make it worse: only the failure shows then.
 if ((system_ok)); then
@@ -171,5 +206,4 @@ if ((system_ok)); then
   fi
 fi
 
-((${#failures[@]} == 0))
-finish $?
+finish
