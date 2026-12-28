@@ -28,6 +28,7 @@ install -m 0644 "$INSTALLED"/update-everything@.{service,timer} /etc/systemd/sys
 install -D -m 0644 "$INSTALLED/tmpfiles.conf" /etc/tmpfiles.d/update-everything.conf
 install -d -m 0755 /usr/local/bin
 ln -sfn "$INSTALLED/screen" /usr/local/bin/update-everything
+groupadd --system --force update-everything
 systemctl daemon-reload
 case ${2:-} in
 on) systemctl enable --quiet "update-everything@$1.timer" ;;
