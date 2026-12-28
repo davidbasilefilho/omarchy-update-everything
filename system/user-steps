@@ -81,10 +81,6 @@ protons)
   protonplus update all
   ;;
 
-refresh-bar)
-  omarchy-shell -q omarchy.indicators refresh || true
-  ;;
-
 needs-reboot)
   OMARCHY_UPDATE_UNATTENDED=1 omarchy-update-restart --reboot-only | grep -v '^[[:space:]]*$' | head -n 1
   exit 0

@@ -13,6 +13,7 @@ export PATH=/usr/local/sbin:/usr/local/bin:/usr/bin
 
 readonly USER_PART=/usr/local/lib/update-everything/user-steps
 readonly PERMISSION=/etc/sudoers.d/zz-update-everything
+readonly SUDO_GROUP=update-everything
 readonly LOGS=/var/log/update-everything
 readonly KEEP=30
 readonly FAILING=/var/lib/update-everything/failing
@@ -24,10 +25,11 @@ if [[ ! ${1:-} =~ ^[0-9]+$ ]] || ! run_as=$(id -nu "$1"); then
 fi
 user_id=$1
 group=$(id -g "$run_as") || exit 1
+groups=$(id -G "$run_as" | tr ' ' ,) || exit 1
 readonly RETRY=update-everything-retry-$user_id
 
 as_user() {
-  setpriv --reuid="$user_id" --regid="$group" --init-groups --reset-env \
+  setpriv --reuid="$user_id" --regid="$group" --groups="$groups" --reset-env \
     env XDG_RUNTIME_DIR="/run/user/$user_id" \
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$user_id/bus" \
     "$USER_PART" "$@" </dev/null
@@ -39,11 +41,11 @@ t() {
 }
 
 # omarchy update uses sudo in several steps. The permission without a password exists only while
-# it runs. The service's ExecStopPost removes it too and, after a power cut, the next boot does.
+# it runs and only for it: nobody belongs to the group, which this service gives to that process alone. The service's ExecStopPost removes it too and, after a power cut, the next boot does.
 grant() {
   local new
   new=$(mktemp /etc/sudoers.d/.update-everything.XXXXXX) || return 1
-  printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$run_as" >"$new"
+  printf '%%%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$SUDO_GROUP" >"$new"
   chmod 0440 "$new"
   if visudo -qcf "$new"; then
     mv -f "$new" "$PERMISSION"
@@ -167,14 +169,12 @@ as_user pending
 case $? in
 0)
   if grant; then
-    step "$(t step.system)" as_user system || system_ok=0
+    groups=$groups,$SUDO_GROUP step "$(t step.system)" as_user system || system_ok=0
     revoke
     if names=$(as_user hook-failed); then
       hook_ran=1
       [[ -z $names ]] || mapfile -t -O "${#failures[@]}" failures <<<"$names"
     fi
-    # The bar restarts during the update, sees the temporary permission and does not check again.
-    as_user refresh-bar
   else
     echo "--- error: $(t error.permission)"
     failures+=("$(t step.system)")

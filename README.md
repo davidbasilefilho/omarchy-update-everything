@@ -56,7 +56,7 @@ rm ~/.config/omarchy/hooks/post-update.d/update-everything
 
 ## Good to know
 
-- `omarchy update` uses `sudo` in several places. So it can run with nobody there to type a password, the service lets your user use `sudo` without one while that part runs, and takes it back right after. After a power cut, the next boot takes it back.
+- `omarchy update` uses `sudo` in several places. So it can run with nobody there to type a password, the service lets the update, and no other program of yours, use `sudo` without one while that part runs, and takes it back right after. After a power cut, the next boot takes it back.
 - Before it updates, it checks that the packages fit together, and waits when a repository has published only part of an update. Nothing is installed halfway.
 - The service runs a copy of the scripts that only root can change. When the plugin gets a new version, the next click on the button replaces that copy.
 - To find updates, the button checks when Omarchy's button would: when the bar starts and every 6 hours.
