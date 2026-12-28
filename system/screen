@@ -38,6 +38,11 @@ last_log() {
   find "$LOGS" -name '*.log' -type f 2>/dev/null | sort | tail -n 1
 }
 
+# What turns "omarchy update" into this update: Omarchy runs the scripts of this folder after its own steps.
+hook() {
+  omarchy-hook-install post-update "$here/hook/update-everything" >/dev/null
+}
+
 fail() {
   echo "${red}✗ $1${normal}"
 }
@@ -54,6 +59,7 @@ show_pending() {
   case $code in
   0) ((${#packages[@]})) || packages=("$(t tui.adjustments)") ;;
   1) packages=("$(t tui.noPackages)") ;;
+  3) packages=("$(t tui.partial)") ;;
   *) packages=("$(t tui.unknown)") ;;
   esac
   others=$("$USER_PART" sources | cut -f 2 | paste -sd , | sed 's/,/, /g')
@@ -83,6 +89,7 @@ install_service() {
     fail "$(t tui.setupFailed)"
     exit 1
   }
+  hook
 }
 
 if [[ ${1:-} == boot ]]; then
@@ -127,7 +134,7 @@ while [[ -z $log || $log == "$previous" ]]; do
   log=$(last_log)
 done
 
-problems=0 ended=0 reboot=
+problems=0 waiting=0 ended=0 reboot=
 trap 'echo; t tui.background update-everything; echo; exit 130' INT
 exec 3< <(exec tail -n +1 -f "$log" 2>/dev/null)
 follower=$!
@@ -148,6 +155,11 @@ while :; do
       problems=1
       fail "${line#*: }"
       ;;
+    "--- waiting: "*)
+      waiting=1
+      printf '\n%s● %s%s\n' "$blue" "${line#*: }" "$normal"
+      ;;
+    "--- later: "*) printf '%s%s%s\n' "$blue" "${line#*: }" "$normal" ;;
     "--- reboot: "*) reboot=${line#*: } ;;
     *) printf '%s  %s%s\n' "$dim" "$line" "$normal" ;;
     esac
@@ -164,7 +176,7 @@ if ((! ended)); then
 fi
 if ((problems)); then
   fail "$(t tui.problems "$log")"
-else
+elif ((! waiting)); then
   t tui.done
   echo
 fi
