@@ -105,9 +105,11 @@ step() {
 
 # shellcheck disable=SC2329  # called through step
 update_source() {
-  if [[ $1 == flatpak ]]; then
-    flatpak update --system -y --noninteractive </dev/null || return
-  fi
+  case $1 in
+  flatpak) flatpak update --system -y --noninteractive </dev/null || return ;;
+  # It ends in an error when the list is already new.
+  firmware) fwupdmgr refresh </dev/null >/dev/null 2>&1 ;;
+  esac
   as_user "$@"
 }
 

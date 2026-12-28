@@ -18,6 +18,19 @@ readonly EXTRAS=${XDG_CONFIG_HOME:-$HOME/.config}/update-everything/steps.d
 # The names of the steps the hook could not finish, for the service that started omarchy update.
 readonly HOOK_FAILED=$XDG_RUNTIME_DIR/update-everything-failed
 
+readonly PLUGINS=$HOME/.config/omarchy/plugins
+
+# The firmware the user was already told about.
+readonly FIRMWARE_TOLD=${XDG_STATE_HOME:-$HOME/.local/state}/update-everything/firmware
+
+# The plugins of the bar that came from a repository, this one included.
+plugins() {
+  local folder
+  for folder in "$PLUGINS"/*/; do
+    [[ ! -d $folder/.git ]] || ! git -C "$folder" remote get-url origin >/dev/null 2>&1 || basename "$folder"
+  done
+}
+
 # source_if <command> <id> <name>: list something to update when its command is on this PC.
 source_if() {
   command -v "$1" >/dev/null && printf '%s\t%s\n' "$2" "$3"
@@ -111,7 +124,11 @@ hook)
     echo "=== step ($(date +%H:%M:%S)): $name"
     code=0
     # omarchy update already has the permission of sudo.
-    [[ $source != flatpak ]] || sudo flatpak update --system -y --noninteractive </dev/null || code=$?
+    case $source in
+    flatpak) sudo flatpak update --system -y --noninteractive </dev/null || code=$? ;;
+    # It ends in an error when the list is already new.
+    firmware) sudo fwupdmgr refresh </dev/null >/dev/null 2>&1 ;;
+    esac
     "$0" "$source" "$name" </dev/null || code=$?
     if ((code == 0)); then
       echo "--- ok: $name"
@@ -131,11 +148,46 @@ sources)
   # What this PC has besides the system, as "id<tab>name". Each id is a step below.
   source_if flatpak flatpak "Flatpak"
   source_if protonplus protons "Protons (ProtonPlus)"
+  [[ -z $(plugins) ]] || printf 'plugins\t%s\n' "$(t step.plugins)"
+  source_if fwupdmgr firmware "$(t step.firmware)"
   find "$EXTRAS" -maxdepth 1 -type f -executable -printf 'extra\t%f\n' 2>/dev/null | sort
   ;;
 
 flatpak)
   flatpak update --user -y --noninteractive
+  ;;
+
+plugins)
+  code=0
+  while IFS= read -r plugin; do
+    # Omarchy refuses these, and an hour later nothing would be different.
+    if [[ -n $(git -C "$PLUGINS/$plugin" status --porcelain --untracked-files=no) ]]; then
+      echo "$plugin: $(t plugins.changed)"
+      continue
+    fi
+    omarchy-plugin-update "$plugin" --yes || code=1
+  done < <(plugins)
+  exit "$code"
+  ;;
+
+firmware)
+  # Only tells: a firmware update restarts the PC and must not lose power, so the user picks when.
+  found=$(fwupdmgr get-updates --json | jq -r '.Devices[]? | select(.Releases | length > 0) | "\(.Name) \(.Releases[0].Version)"') || exit 1
+  if [[ -z $found ]]; then
+    rm -f "$FIRMWARE_TOLD"
+    exit 0
+  fi
+  echo "$found"
+  # Once for each new version.
+  [[ $found != "$(cat "$FIRMWARE_TOLD" 2>/dev/null)" ]] || exit 0
+  omarchy-notification-wait 60
+  omarchy-notification-send --sticky -g "󰍛" \
+    "$(t notify.firmware)" \
+    --body-text "$found"$'\n'"$(t notify.firmwareBody)" \
+    --action "$(t notify.firmwareNow)" omarchy-launch-floating-terminal-with-presentation "omarchy-update-firmware" \
+    --action "$(t notify.later)" true || exit
+  mkdir -p "${FIRMWARE_TOLD%/*}"
+  printf '%s\n' "$found" >"$FIRMWARE_TOLD"
   ;;
 
 extra)

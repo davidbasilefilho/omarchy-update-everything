@@ -7,11 +7,14 @@ It adds itself to `omarchy update`, so the command, Omarchy's menu and the butto
 - Omarchy, the system packages, the AUR and mise tools, as `omarchy update` always did
 - Flatpaks, if you have Flatpak
 - Protons, if you have [ProtonPlus](https://github.com/Vysp3r/ProtonPlus)
+- the plugins on your bar that came from a repository, this one included. One you changed yourself stays as it is
 - your own steps, if you add any
+
+It also tells you when there is new firmware for your PC, if you have [fwupd](https://fwupd.org) (`omarchy pkg add fwupd`). It never installs it by itself: that needs a restart, and the PC can't lose power in the middle.
 
 The button takes the place of Omarchy's own. Clicking it shows what is new and asks before it starts. You can close the window once it starts and the update goes on.
 
-If something fails, it tries again after an hour. Most problems are gone by then: packages that were still being published, or no internet. You get a notification only if the PC has to restart, or if the same thing fails 24 times in a row.
+If something fails, it tries again after an hour. Most problems are gone by then: packages that were still being published, or no internet. You get a notification only if the PC has to restart, if there is new firmware, or if the same thing fails 24 times in a row.
 
 ## Install
 
